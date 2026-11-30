@@ -64,3 +64,21 @@ python -m pytest apps/mathknow-agent-v2/backend/tests -q
 ## 安全
 
 不要把 DeepSeek 等模型 API Key 粘贴进前端。前端的 token 是 MathKnow 服务访问令牌，与模型服务商 API Key 不同。不要将访问令牌写进 URL 或提交到 Git。
+
+
+## 第二至第四阶段：任务、报告与评估
+
+已在 v2 独立服务增加任务持久化、报告存储/导出、评估 API 和人物实体解析 API。详细接口字段、指标口径、数据隔离与验收步骤见：
+
+- [第二至第四阶段实施说明](docs/PHASE-2-4-IMPLEMENTATION.md)
+- [v2 后端 API 说明](backend/README.md)
+
+v2 服务会创建独立 SQLite 存储文件（默认 `apps/mathknow-agent-v2/backend/data/mathknow_v2.sqlite3`，可通过 `MATHKNOW_V2_STORE` 指定），与原知识库数据库分离。Agent 任务接口记录显式传入的任务状态、最终回答和工具轨迹；研究主题模式可保存报告。PDF 导出需要 `reportlab`，中文报告还需通过 `MATHKNOW_V2_PDF_FONT` 配置中文 TTF 字体。
+
+评估接口使用人工标注样本计算 Recall@K、引用准确率（按实际输出引用计算 Precision）、任务完成率和响应耗时。未提供人工标注时不会虚构评估结果。图谱人物实体解析只提供候选匹配；当前关系表缺少文献级出处，仍会明确显示证据局限。
+
+测试命令：
+
+```bash
+python -m pytest apps/mathknow-agent-v2/backend/tests -q
+```
