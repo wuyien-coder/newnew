@@ -165,6 +165,25 @@ def create_app(repository: ReadOnlyGraphRepository | None = None, *, settings: S
         if task_id and not app.state.task_store.get_task(task_id): raise HTTPException(status_code=404, detail="关联任务不存在")
         return app.state.task_store.create_report(title, markdown, task_id, payload.get("metadata") or {})
 
+    @app.get("/api/v2/reports/{report_id}", dependencies=[Depends(require_token)])
+    def get_report(report_id: str):
+        item = app.state.task_store.get_report(report_id)
+        if not item: raise HTTPException(status_code=404, detail="报告不存在")
+        return item
+
+    @app.put("/api/v2/reports/{report_id}", dependencies=[Depends(require_token)])
+    def update_report(report_id: str, payload: dict):
+        title, markdown = str(payload.get("title", "")).strip(), str(payload.get("markdown", "")).strip()
+        if not title or not markdown: raise HTTPException(status_code=422, detail="title 和 markdown 不能为空")
+        item = app.state.task_store.update_report(report_id, title=title, markdown=markdown, metadata=payload.get("metadata") or {})
+        if not item: raise HTTPException(status_code=404, detail="报告不存在")
+        return item
+
+    @app.delete("/api/v2/reports/{report_id}", dependencies=[Depends(require_token)])
+    def delete_report(report_id: str):
+        if not app.state.task_store.delete_report(report_id): raise HTTPException(status_code=404, detail="报告不存在")
+        return {"deleted": True, "id": report_id}
+
     @app.get("/api/v2/reports/{report_id}/export.md", dependencies=[Depends(require_token)])
     def export_report_markdown(report_id: str):
         from fastapi.responses import Response
