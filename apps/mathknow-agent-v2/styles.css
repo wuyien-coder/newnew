@@ -69,3 +69,25 @@
   .live-graph-canvas{overflow:auto}
   .path-result{margin-left:12px;margin-right:12px}
 }
+
+/* Phase 5: report and evaluation workspaces */
+.saved-report-list,.eval-form-panel{padding:20px;margin-top:16px}
+.saved-report-list .panel-heading{display:flex;align-items:center;justify-content:space-between}
+.saved-report-list h3,.eval-form-panel h3{font-size:13px;color:#dce8fa;margin:0}
+.saved-report-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--line)}
+.saved-report-row:first-of-type{margin-top:12px}
+.saved-report-row>div{display:grid;gap:5px;flex:1;min-width:180px}
+.saved-report-row b{font-size:11px;color:#dce8fa}
+.saved-report-row small{font-size:9px;color:#8197b8}
+.saved-report-row .text-link{font-size:10px}
+.eval-form-panel form{display:grid;gap:10px}
+.eval-form-panel label{font-size:10px;color:#9db1d0;margin-top:5px}
+.eval-form-panel .text-input{width:100%;box-sizing:border-box}
+.eval-json{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;min-height:230px;line-height:1.6;font-size:11px;resize:vertical}
+.eval-row{align-items:center}
+.eval-row>span{font-size:10px;color:#9db5d8;white-space:nowrap}
+.answer-entity-links{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.answer-entity-links>span{font-size:10px;color:#91a7c7}
+.entity-chip{border:1px solid rgba(126,166,245,.3);background:rgba(72,111,185,.12);color:#a9c8ff;border-radius:999px;padding:5px 10px;font-size:10px;cursor:pointer}
+.entity-chip:hover{background:rgba(72,111,185,.24);border-color:#7ea6f5}
+@media(max-width:700px){.saved-report-row{align-items:flex-start}.eval-row{display:grid;grid-template-columns:1fr 1fr}.eval-row>div{grid-column:1/-1}}
