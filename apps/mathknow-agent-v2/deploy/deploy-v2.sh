@@ -16,8 +16,8 @@ if command -v chown >/dev/null 2>&1; then
 fi
 chmod 750 apps/mathknow-agent-v2/deploy/data
 
-docker compose --env-file .env.full -f docker-compose.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml config --quiet
-docker compose --env-file .env.full -f docker-compose.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml up -d --build api v2-api v2-web
+docker compose --env-file .env.full -f docker-compose.yml -f docker-compose.full.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml config --quiet
+docker compose --env-file .env.full -f docker-compose.yml -f docker-compose.full.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml up -d --build api v2-api v2-web
 
 echo
 echo "Deployment started. Checking health endpoints..."
@@ -31,5 +31,5 @@ for attempt in $(seq 1 30); do
 done
 
 echo "Health check timed out. Inspect logs with:"
-echo "docker compose --env-file .env.full -f docker-compose.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml logs --tail=200 api v2-api v2-web"
+echo "docker compose --env-file .env.full -f docker-compose.yml -f docker-compose.full.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml logs --tail=200 api v2-api v2-web"
 exit 1
