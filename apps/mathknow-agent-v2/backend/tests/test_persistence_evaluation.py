@@ -52,3 +52,44 @@ def test_report_update_and_delete_are_scoped_to_v2_store(tmp_path):
     assert store.delete_report(report["id"]) is True
     assert store.get_report(report["id"]) is None
     assert store.delete_report(report["id"]) is False
+
+
+def test_report_api_crud_and_cors_preflight(tmp_path):
+    from fastapi.testclient import TestClient
+    from main import create_app
+    from mathkb.core.config import Settings
+
+    settings=Settings(_env_file=None)
+    settings.server.api_token="test-token"
+    settings.server.cors_origins=["http://127.0.0.1:4173"]
+    store=TaskStore(tmp_path/"api-v2.sqlite3")
+    client=TestClient(create_app(settings=settings,task_store=store))
+    headers={"Authorization":"Bearer test-token"}
+
+    preflight=client.options("/api/v2/reports",headers={
+        "Origin":"http://127.0.0.1:4173",
+        "Access-Control-Request-Method":"POST",
+        "Access-Control-Request-Headers":"authorization,content-type",
+    })
+    assert preflight.status_code==200
+    assert "POST" in preflight.headers.get("access-control-allow-methods","")
+
+    created=client.post("/api/v2/reports",headers=headers,json={
+        "title":"原始标题","markdown":"# 初稿"
+    })
+    assert created.status_code==200
+    report_id=created.json()["id"]
+    assert client.get(f"/api/v2/reports/{report_id}",headers=headers).json()["markdown"]=="# 初稿"
+
+    updated=client.put(f"/api/v2/reports/{report_id}",headers=headers,json={
+        "title":"修改标题","markdown":"# 定稿","metadata":{"checked":True}
+    })
+    assert updated.status_code==200
+    assert updated.json()["title"]=="修改标题"
+    assert updated.json()["metadata"]["checked"] is True
+
+    deleted=client.delete(f"/api/v2/reports/{report_id}",headers=headers)
+    assert deleted.status_code==200
+    assert deleted.json()["deleted"] is True
+    assert client.get(f"/api/v2/reports/{report_id}",headers=headers).status_code==404
+    assert client.post("/api/v2/reports",json={"title":"x","markdown":"y"}).status_code==401
