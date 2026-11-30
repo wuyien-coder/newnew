@@ -9,6 +9,7 @@ const state = {
   persistedTasks: [],
   savedReports: [],
   evaluations: [],
+  answerEntities: [],
   graphData: null,
   graphPath: null,
   graphCenter: "苏步青",
@@ -218,6 +219,7 @@ function shell() {
     ["graph", "知识图谱", "graph"],
     ["reports", "研究报告", "report"],
     ["runs", "Agent 运行记录", "runs"],
+    ["evaluations", "评估中心", "report"],
   ];
   const active = labels.find(item => item[0] === state.view) || labels[0];
   const titles = {
@@ -226,6 +228,7 @@ function shell() {
     graph: ["KNOWLEDGE GRAPH", "知识图谱", "通过人物、著作和数学概念发现关联路径。"],
     reports: ["RESEARCH REPORTS", "研究报告", "将多轮检索与图谱证据组织成结构化研究报告。"],
     runs: ["AGENT OBSERVABILITY", "Agent 运行记录", "查看每次任务的工具调用、耗时、状态与证据数量。"],
+    evaluations: ["EVALUATION CENTER", "评估中心", "导入人工标注测试样本，运行检索、引用、完成率和耗时评估。"],
   };
   const title = titles[state.view] || titles.assistant;
   $("#app").innerHTML = `
@@ -301,6 +304,7 @@ function renderPage() {
   else if (state.view === "people") renderPeople(body);
   else if (state.view === "graph") renderGraph(body);
   else if (state.view === "reports") renderReports(body);
+  else if (state.view === "evaluations") renderEvaluations(body);
   else renderRuns(body);
 }
 
@@ -763,17 +767,56 @@ function renderGraph(body) {
 }
 function renderReports(body) {
   body.innerHTML = `
-    <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">EVIDENCE-BASED REPORT</span><h2>把研究问题整理成报告</h2><p>调用现有多步 Agent 进行检索与证据整合，再按指定结构生成报告草稿。当前版本通过问答接口执行，不会伪称存在独立的报告生成后端。</p></div></section>
-    <section class="panel report-form-panel"><form id="report-form"><label>研究主题</label><input class="text-input" id="report-topic" placeholder="例如：中国古代开方术的发展脉络" maxlength="180"/><label>报告要求</label><textarea class="text-input report-instructions" id="report-instructions" rows="5">请围绕研究主题，检索人物传记、相关著作、数学概念与图谱关系，生成结构化研究报告。结构包括：一、研究范围；二、关键人物；三、代表著作与概念；四、发展脉络；五、证据与局限；六、参考来源。严格区分原文事实与关系推断，不足以支持的内容明确标注。</textarea><div class="report-actions"><span>报告会显示在 AI 研究助手中，引用仍以真实检索结果为准。</span><button class="button button-primary" type="submit">开始研究并生成报告 ${icon("arrow")}</button></div></form></section>
-    ${state.runs.length ? '<section class="panel recent-report"><h3>最近一次研究任务</h3><p>' + escapeHtml(state.runs[0].question) + '</p><button class="text-link" id="view-latest">查看执行记录 ' + icon("arrow") + '</button></section>' : ""}
-  `;
+    <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">EVIDENCE-BASED REPORT</span><h2>研究报告中心</h2><p>从 Agent 研究任务整理报告，并保存到独立 v2 存储。报告正文应由真实回答与引用构成，生成后请核查来源。</p></div></section>
+    <section class="panel report-form-panel"><form id="report-form"><label>研究主题</label><input class="text-input" id="report-topic" placeholder="例如：中国古代开方术的发展脉络" maxlength="180"/><label>报告要求</label><textarea class="text-input report-instructions" id="report-instructions" rows="4">请围绕研究主题，检索人物传记、相关著作、数学概念与图谱关系，生成结构化研究报告。结构包括：研究范围、关键人物、代表著作与概念、发展脉络、证据与局限、参考来源。严格区分原文事实与关系推断。</textarea><div class="report-actions"><span>完成后自动保存至 v2 报告中心。</span><button class="button button-primary" type="submit">开始研究并生成报告 ${icon("arrow")}</button></div></form></section>
+    <section class="panel saved-report-list"><div class="panel-heading"><h3>已保存报告</h3><button class="text-link" id="refresh-reports">刷新</button></div>
+      ${state.savedReports.length ? state.savedReports.map(report => `<article class="saved-report-row"><div><b>${escapeHtml(report.title)}</b><small>${new Date(report.created_at * 1000).toLocaleString()}</small></div><button class="text-link" data-report-md="${report.id}">Markdown</button><button class="text-link" data-report-pdf="${report.id}">PDF</button></article>`).join("") : '<p class="muted">暂无报告。连接 v2 API 后，可从上方发起研究并自动保存。</p>'}
+    </section>`;
   $("#report-form")?.addEventListener("submit", event => {
     event.preventDefault();
-    const topic = $("#report-topic").value.trim();
-    const instructions = $("#report-instructions").value.trim();
-    if (topic) runResearch("研究主题：" + topic + "\n\n" + instructions);
+    const topic = $("#report-topic").value.trim(), instructions = $("#report-instructions").value.trim();
+    if (topic) { state.view = "assistant"; shell(); runResearch("研究主题：" + topic + "\\n\\n" + instructions); }
   });
-  $("#view-latest")?.addEventListener("click", () => { state.view = "runs"; shell(); });
+  $("#refresh-reports")?.addEventListener("click", async () => {
+    try { const result = await v2Request("/api/v2/reports?limit=100"); state.savedReports = result.items || []; renderReports($("#page-body")); }
+    catch (error) { setNotice(error.message, true); }
+  });
+  document.querySelectorAll("[data-report-md]").forEach(button => button.addEventListener("click", () => exportSavedReport(button.dataset.reportMd, "md")));
+  document.querySelectorAll("[data-report-pdf]").forEach(button => button.addEventListener("click", () => exportSavedReport(button.dataset.reportPdf, "pdf")));
+}
+
+function renderEvaluations(body) {
+  const latest = state.evaluations[0];
+  body.innerHTML = `
+    <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">RETRIEVAL & QUALITY EVALUATION</span><h2>评估中心</h2><p>使用人工标注的相关文档、期望引用和任务结果，计算 Recall@K、引用准确率、任务完成率及响应耗时。不会自动伪造黄金标准。</p></div></section>
+    <section class="panel eval-form-panel"><form id="evaluation-form"><label>数据集名称</label><input class="text-input" id="eval-name" value="mathknow-manual-v1" maxlength="100"/><label>Recall@K 的 K</label><input class="text-input" id="eval-k" type="number" min="1" max="100" value="5"/><label>测试样本 JSON 数组</label><textarea class="text-input eval-json" id="eval-cases" rows="13" spellcheck="false" placeholder='[{"id":"case-001","relevant_ids":["chunk-a"],"retrieved_ids":["chunk-a","chunk-b"],"expected_citations":["source-a"],"actual_citations":["source-a"],"completed":true,"latency_ms":1200}]'></textarea><p class="muted">每个样本需包含 relevant_ids、retrieved_ids、expected_citations、actual_citations、completed、latency_ms。</p><button class="button button-primary" type="submit">运行并保存评估</button></form></section>
+    <section class="panel saved-report-list"><div class="panel-heading"><h3>历史评估</h3><button class="text-link" id="refresh-evaluations">刷新</button></div>
+      ${state.evaluations.length ? state.evaluations.map(item => `<article class="saved-report-row eval-row"><div><b>${escapeHtml(item.name)}</b><small>${new Date(item.created_at * 1000).toLocaleString()}</small></div><span>Recall@K ${item.metrics?.recall_at_k == null ? "—" : (item.metrics.recall_at_k*100).toFixed(1)+"%"}</span><span>引用 ${item.metrics?.citation_accuracy == null ? "—" : (item.metrics.citation_accuracy*100).toFixed(1)+"%"}</span><span>完成 ${(item.metrics?.task_completion_rate*100 || 0).toFixed(1)}%</span></article>`).join("") : '<p class="muted">暂无评估记录。</p>'}
+    </section>
+    ${latest ? '<p class="muted">最新评估结果已保存。刷新页面或重新连接后仍可从历史列表查看。</p>' : ""}`;
+  $("#evaluation-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      const cases = JSON.parse($("#eval-cases").value);
+      if (!Array.isArray(cases)) throw new Error("测试样本必须是 JSON 数组");
+      const result = await v2Request("/api/v2/evaluations", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:$("#eval-name").value.trim(), k:Number($("#eval-k").value), cases}) });
+      state.evaluations.unshift(result); renderEvaluations($("#page-body")); setNotice("评估完成并已保存。");
+    } catch (error) { setNotice("评估失败：" + error.message, true); }
+  });
+  $("#refresh-evaluations")?.addEventListener("click", async () => {
+    try { const result = await v2Request("/api/v2/evaluations?limit=100"); state.evaluations = result.items || []; renderEvaluations($("#page-body")); }
+    catch (error) { setNotice(error.message, true); }
+  });
+}
+
+async function exportSavedReport(reportId, format) {
+  try {
+    const response = await v2Request("/api/v2/reports/" + reportId + "/export." + format);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a"); link.href = url; link.download = "mathknow-report." + format; link.click();
+    URL.revokeObjectURL(url);
+  } catch (error) { setNotice(error.message, true); }
 }
 
 function renderRuns(body) {
