@@ -2,6 +2,13 @@ const API_DEFAULT = "http://127.0.0.1:8010";
 const state = {
   view: "assistant",
   apiBase: sessionStorage.getItem("mathknow.v2.apiBase") || API_DEFAULT,
+  graphApiBase: sessionStorage.getItem("mathknow.v2.graphApiBase") || "http://127.0.0.1:8011",
+  graphApiConnected: false,
+  graphData: null,
+  graphPath: null,
+  graphCenter: "苏步青",
+  graphDepth: 1,
+  graphRelation: "",
   token: sessionStorage.getItem("mathknow.v2.token") || "",
   connected: false,
   health: null,
@@ -79,22 +86,56 @@ async function request(path, options = {}) {
   }
   return response;
 }
+ 
+async function graphRequest(path) {
+  const headers = {};
+  if (state.token.trim()) headers.Authorization = "Bearer " + state.token.trim();
+  const response = await fetch(state.graphApiBase.replace(/\/$/, "") + path, { headers });
+  if (!response.ok) {
+    let message = "图谱请求失败（" + response.status + "）";
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") message = data.detail;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
 
 async function connect(silent = false) {
   state.apiBase = ($("#api-base")?.value || state.apiBase || API_DEFAULT).trim().replace(/\/$/, "");
+  state.graphApiBase = ($("#graph-api-base")?.value || state.graphApiBase || "http://127.0.0.1:8011").trim().replace(/\/$/, "");
   state.token = $("#api-token")?.value ?? state.token;
   sessionStorage.setItem("mathknow.v2.apiBase", state.apiBase);
+  sessionStorage.setItem("mathknow.v2.graphApiBase", state.graphApiBase);
   sessionStorage.setItem("mathknow.v2.token", state.token);
   try {
-    const health = await (await fetch(state.apiBase + "/health")).json();
-    state.health = health;
+    const healthResponse = await fetch(state.apiBase + "/health");
+    if (!healthResponse.ok) throw new Error("MathKnow 主 API 不可用（" + healthResponse.status + "）");
+    state.health = await healthResponse.json();
     const statsResponse = await request("/api/v1/stats");
     state.stats = await statsResponse.json();
     state.connected = true;
+    try {
+      const graphHealth = await fetch(state.graphApiBase + "/health");
+      if (!graphHealth.ok) throw new Error("Graph API 不可用");
+      state.graphHealth = await graphHealth.json();
+      state.graphApiConnected = state.graphHealth.read_only === true;
+    } catch {
+      state.graphApiConnected = false;
+      state.graphHealth = null;
+    }
     render();
-    if (!silent) setNotice("已连接 MathKnow API：" + (state.stats.llm_model || state.stats.llm_provider));
+    if (!silent) {
+      setNotice(
+        "主 API 已连接" + (state.graphApiConnected ? "，只读图谱 API 也已连接。" : "；图谱服务尚未连接，请启动 v2 Graph API。"),
+        false
+      );
+    }
   } catch (error) {
     state.connected = false;
+    state.graphApiConnected = false;
     state.stats = null;
     render();
     if (!silent) setNotice(error.message || "连接失败，请检查 API 地址、令牌和服务状态。", true);
@@ -194,7 +235,8 @@ function shell() {
         <div class="modal">
           <div class="modal-head"><div><span class="eyebrow">CONNECTION</span><h2>连接 MathKnow API</h2></div><button class="icon-button" id="close-settings" aria-label="关闭">${icon("close")}</button></div>
           <p class="modal-description">连接现有 FastAPI 服务，启用真实问答、RAG 检索、引用与 Agent 工具轨迹。</p>
-          <label>API Base URL</label><input id="api-base" class="text-input" value="${escapeHtml(state.apiBase)}" placeholder="http://127.0.0.1:8010"/>
+          <label>主 API Base URL</label><input id="api-base" class="text-input" value="${escapeHtml(state.apiBase)}" placeholder="http://127.0.0.1:8010"/>
+          <label>只读图谱 API Base URL</label><input id="graph-api-base" class="text-input" value="${escapeHtml(state.graphApiBase)}" placeholder="http://127.0.0.1:8011"/>
           <label>应用访问令牌（不是模型 API Key）</label><input id="api-token" class="text-input" type="password" value="${escapeHtml(state.token)}" placeholder="如服务未启用鉴权，可留空"/>
           <div class="security-note">${icon("check")} 模型 API Key 仍保存在后端环境变量中；不要把 DeepSeek 模型密钥填入浏览器。</div>
           <div class="modal-actions"><button class="button button-quiet" id="cancel-settings">取消</button><button class="button button-primary" id="connect-api">测试连接并保存</button></div>
@@ -213,6 +255,7 @@ function bindShell() {
   document.querySelectorAll("#open-settings").forEach(button => button.addEventListener("click", () => {
     $("#settings-modal").hidden = false;
     $("#api-base").value = state.apiBase;
+    $("#graph-api-base").value = state.graphApiBase;
     $("#api-token").value = state.token;
   }));
   $("#close-settings")?.addEventListener("click", closeSettings);
@@ -467,23 +510,201 @@ function runResearch(question) {
   state.view = "assistant"; shell(); void ask(question);
 }
 
-function renderGraph(body) {
-  const graphCitations = currentMessage()?.meta?.citations?.filter(item => (String(item.chunk_id).startsWith("graph:") || String(item.chunk_id).startsWith("react-graph:"))) || [];
-  body.innerHTML = `
-    <section class="panel graph-explorer">
-      <div class="panel-heading"><div><span class="panel-icon violet">${icon("network")}</span><div><h2>关系网络探索</h2><small>图谱工具证据来自现有 NetworkX + 关系表</small></div></div><span class="tag tag-violet">${state.connected ? "API 可用" : "预览模式"}</span></div>
-      <form class="path-form" id="path-form"><div><label>研究对象 / 路径问题</label><input class="text-input" id="path-query" placeholder="例如：查询贾宪与秦九韶之间的图谱关系"/></div><button class="button button-primary" type="submit">查询路径 ${icon("arrow")}</button></form>
-      <div class="graph-canvas large-graph"><div class="graph-caption"><span class="live-dot"></span>关系示意图 · 非实时数据，真实结果显示在下方证据列表</div>${demoGraph()}</div>
-      <div class="graph-evidence"><h3>当前会话中的图谱证据 <span>${graphCitations.length}</span></h3>${graphCitations.length ? graphCitations.map(item => `<article class="graph-evidence-row"><b>${escapeHtml(item.person || "关系数据")}</b><p>${escapeHtml(item.snippet || "")}</p><small>${escapeHtml(item.source || "图谱关系表")}</small></article>`).join("") : '<p class="muted">完成一次启用图谱增强的真实问答后，这里会展示后端返回的图谱证据。不会用演示边冒充数据库查询结果。</p>'}</div>
-    </section>`;
-  $("#path-form")?.addEventListener("submit", event => {
-    event.preventDefault();
-    const query = $("#path-query").value.trim();
-    if (query) runResearch("请使用知识图谱工具分析以下问题：" + query + "。请区分有向师承与无向连通路径，并列出查询证据。");
+function graphSvgMarkup(data, pathData = null) {
+  if (!data?.nodes?.length) return '<div class="graph-empty">没有可展示的人物节点。</div>';
+  const nodes = data.nodes;
+  const edges = data.edges || [];
+  const width = 1000, height = 620, cx = 500, cy = 310;
+  const positions = new Map();
+  const center = nodes.find(node => node.name === data.center) || nodes[0];
+  positions.set(center.id, { x: cx, y: cy });
+  const others = nodes.filter(node => node.id !== center.id);
+  const perRing = 16;
+  others.forEach((node, index) => {
+    const ring = Math.floor(index / perRing);
+    const slot = index % perRing;
+    const ringCount = Math.min(perRing, others.length - ring * perRing);
+    const angle = (Math.PI * 2 * slot / ringCount) - Math.PI / 2 + (ring % 2) * 0.12;
+    const radius = 132 + ring * 72;
+    positions.set(node.id, { x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius });
   });
-  document.querySelectorAll(".graph-node").forEach(node => node.addEventListener("click", () => runResearch("请使用图谱和文献检索工具，研究“" + node.dataset.entity + "”及其相关人物、著作和数学概念。")));
+  const pathNames = new Set((pathData?.found ? pathData.nodes : []).map(node => node.name));
+  const pathPairs = new Set();
+  if (pathData?.found) {
+    pathData.segments.forEach(segment => pathPairs.add([segment.traversal_from, segment.traversal_to].sort().join("|")));
+  }
+  const nodeById = new Map(nodes.map(node => [node.id, node]));
+  const renderedEdges = edges.map((edge, index) => {
+    const a = positions.get(edge.source), b = positions.get(edge.target);
+    if (!a || !b) return "";
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / length, ny = dx / length;
+    const parallel = (index % 3) - 1;
+    const midX = (a.x + b.x) / 2 + nx * parallel * 17;
+    const midY = (a.y + b.y) / 2 + ny * parallel * 17;
+    const isPath = pathPairs.has([edge.from_name, edge.to_name].sort().join("|"));
+    const color = edge.relation === "teacher" ? "#83a8ff" : edge.relation === "student" ? "#57d4b3" : "#c0a2ff";
+    const d = a.x === b.x && a.y === b.y
+      ? `M ${a.x} ${a.y-25} C ${a.x+70} ${a.y-90}, ${a.x+90} ${a.y+55}, ${a.x+15} ${a.y+25}`
+      : `M ${a.x} ${a.y} Q ${midX} ${midY} ${b.x} ${b.y}`;
+    return `<g class="kg-edge ${isPath ? "is-path" : ""}">
+      <path d="${d}" fill="none" stroke="${color}" stroke-opacity="${isPath ? ".98" : ".65"}" stroke-width="${isPath ? "3.2" : "1.7"}" marker-end="url(#kg-arrow)"/>
+      <text x="${midX}" y="${midY-6}" text-anchor="middle" class="edge-label">${escapeHtml(edge.label)}</text>
+      <title>${escapeHtml(edge.direction_label)} · 关系记录 #${escapeHtml(edge.id)}</title>
+    </g>`;
+  }).join("");
+  const renderedNodes = nodes.map(node => {
+    const p = positions.get(node.id);
+    const selected = node.id === center.id;
+    const onPath = pathNames.has(node.name);
+    const subtitle = [node.birth_year, node.hometown].filter(Boolean).join(" · ");
+    return `<g class="kg-node ${selected ? "is-center" : ""} ${onPath ? "is-path" : ""}" data-node-name="${escapeHtml(node.name)}" tabindex="0" role="button" aria-label="以${escapeHtml(node.name)}为中心展开关系">
+      <circle cx="${p.x}" cy="${p.y}" r="${selected ? 31 : 25}" class="node-halo"/>
+      <circle cx="${p.x}" cy="${p.y}" r="${selected ? 25 : 20}" class="node-core"/>
+      <text x="${p.x}" y="${p.y+4}" text-anchor="middle" class="node-name">${escapeHtml(node.name.length > 8 ? node.name.slice(0,8) + "…" : node.name)}</text>
+      <text x="${p.x}" y="${p.y+39}" text-anchor="middle" class="node-subtitle">${escapeHtml(subtitle.slice(0,22))}</text>
+      <title>${escapeHtml(node.name)} · ${escapeHtml((node.fields || []).join("、"))}</title>
+    </g>`;
+  }).join("");
+  return `<svg class="live-graph-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="来自数据库的动态人物关系图">
+    <defs>
+      <marker id="kg-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#8eafff"/></marker>
+      <radialGradient id="kg-bg"><stop offset="0" stop-color="#284b95" stop-opacity=".28"/><stop offset="1" stop-color="#09172e" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#kg-bg)"/>
+    <g class="kg-edges">${renderedEdges}</g>
+    <g class="kg-nodes">${renderedNodes}</g>
+  </svg>`;
 }
 
+function graphEvidenceMarkup(data) {
+  const edges = data?.edges || [];
+  if (!edges.length) return '<p class="muted">该人物在所选层级内没有匹配关系记录。可尝试增加层级或切换关系类型。</p>';
+  return edges.slice(0, 80).map(edge => `
+    <article class="graph-evidence-row">
+      <div class="graph-evidence-head"><b>${escapeHtml(edge.from_name)} → ${escapeHtml(edge.to_name)}</b><span class="tag tag-blue">${escapeHtml(edge.label)}</span></div>
+      <p>${escapeHtml(edge.semantics)}</p>
+      <small>relations 表记录 #${escapeHtml(edge.id)} · ${edge.provenance?.citation_available ? "文献来源已关联" : "未保存原始文献出处"}</small>
+    </article>`).join("");
+}
+
+async function loadSubgraph(center, depth, limit, relation) {
+  if (!state.graphApiConnected) {
+    setNotice("只读图谱 API 尚未连接。请启动 v2 Graph API（默认 8011 端口）。", true);
+    return;
+  }
+  state.graphCenter = center;
+  state.graphDepth = Number(depth) || 1;
+  state.graphRelation = relation || "";
+  const query = new URLSearchParams({ center, depth: String(state.graphDepth), limit: String(limit || 60) });
+  if (state.graphRelation) query.set("relation", state.graphRelation);
+  try {
+    state.graphData = await graphRequest("/api/v2/graph/subgraph?" + query.toString());
+    state.graphPath = null;
+    renderGraph($("#page-body"));
+  } catch (error) {
+    setNotice(error.message, true);
+  }
+}
+
+async function loadGraphPath(source, target, maxHops) {
+  if (!state.graphApiConnected) {
+    setNotice("只读图谱 API 尚未连接。请启动 v2 Graph API（默认 8011 端口）。", true);
+    return;
+  }
+  const query = new URLSearchParams({ source, target, max_hops: String(maxHops || 4) });
+  try {
+    state.graphPath = await graphRequest("/api/v2/graph/path?" + query.toString());
+    if (state.graphPath.found) {
+      state.graphCenter = source;
+      const subgraph = new URLSearchParams({ center: source, depth: "3", limit: "100" });
+      state.graphData = await graphRequest("/api/v2/graph/subgraph?" + subgraph.toString());
+    }
+    renderGraph($("#page-body"));
+  } catch (error) {
+    setNotice(error.message, true);
+  }
+}
+
+function bindLiveGraph() {
+  $("#subgraph-form")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const center = $("#graph-center").value.trim();
+    if (center) void loadSubgraph(center, $("#graph-depth").value, 60, $("#graph-relation").value);
+  });
+  $("#path-form")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const source = $("#path-source").value.trim();
+    const target = $("#path-target").value.trim();
+    if (source && target) void loadGraphPath(source, target, $("#path-max-hops").value);
+  });
+  document.querySelectorAll(".kg-node").forEach(node => {
+    const activate = () => void loadSubgraph(node.dataset.nodeName, state.graphDepth, 60, state.graphRelation);
+    node.addEventListener("click", activate);
+    node.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+    });
+  });
+}
+
+function renderGraph(body) {
+  if (!body) return;
+  const graphConnected = state.graphApiConnected;
+  const data = state.graphData;
+  const pathData = state.graphPath;
+  body.innerHTML = `
+    <section class="panel graph-explorer">
+      <div class="panel-heading">
+        <div><span class="panel-icon violet">${icon("network")}</span><div><h2>真实知识关系网络</h2><small>只读查询 persons / person_fields / relations · NetworkX MultiDiGraph</small></div></div>
+        <span class="tag ${graphConnected ? "tag-teal" : "tag-violet"}">${graphConnected ? "只读 API 已连接" : "Graph API 未连接"}</span>
+      </div>
+      <form class="graph-query-form" id="subgraph-form">
+        <div class="graph-control"><label for="graph-center">中心人物</label><input class="text-input" id="graph-center" maxlength="128" value="${escapeHtml(state.graphCenter)}" placeholder="例如：苏步青"/></div>
+        <div class="graph-control"><label for="graph-depth">关系层级</label><select class="text-input" id="graph-depth"><option value="1" ${state.graphDepth===1?"selected":""}>1 层</option><option value="2" ${state.graphDepth===2?"selected":""}>2 层</option><option value="3" ${state.graphDepth===3?"selected":""}>3 层</option></select></div>
+        <div class="graph-control"><label for="graph-relation">关系类型</label><select class="text-input" id="graph-relation"><option value="" ${!state.graphRelation?"selected":""}>全部关系</option><option value="teacher" ${state.graphRelation==="teacher"?"selected":""}>师从（学生 → 老师）</option><option value="student" ${state.graphRelation==="student"?"selected":""}>培养学生（老师 → 学生）</option><option value="advisor" ${state.graphRelation==="advisor"?"selected":""}>导师</option></select></div>
+        <button class="button button-primary graph-query-button" type="submit">查询子图 ${icon("arrow")}</button>
+      </form>
+      <div class="graph-live-status">
+        <span class="live-dot"></span>
+        ${graphConnected ? "数据来自当前 MathKnow 数据库只读连接。" : "启动独立 Graph API 后加载真实图谱；当前不使用静态关系示意替代真实数据。"}
+        ${data ? `<b>${data.nodes.length} 个节点 · ${data.edges.length} 条关系</b>` : ""}
+        ${data?.truncated ? '<span class="truncate-warning">节点数量达到上限，结果已截断</span>' : ""}
+      </div>
+      <div class="graph-canvas live-graph-canvas">
+        ${data ? graphSvgMarkup(data,pathData) : '<div class="graph-empty"><div class="empty-book">' + icon("network") + '</div><strong>' + (graphConnected ? "输入人物名称，加载真实关系子图" : "等待只读图谱服务") + '</strong><p>例如查询苏步青、华罗庚或其他图谱人物。点击节点可以继续展开。</p></div>'}
+      </div>
+      <div class="graph-legend live-graph-legend"><span><i class="legend-teacher"></i>师从关系</span><span><i class="legend-student"></i>培养学生关系</span><span><i class="legend-advisor"></i>导师关系</span><span>箭头始终表示数据库 from → to</span></div>
+      <form class="path-form" id="path-form">
+        <div class="graph-control"><label for="path-source">路径起点</label><input class="text-input" id="path-source" maxlength="128" placeholder="例如：华罗庚"/></div>
+        <div class="graph-control"><label for="path-target">路径终点</label><input class="text-input" id="path-target" maxlength="128" placeholder="例如：万哲先"/></div>
+        <div class="graph-control compact"><label for="path-max-hops">最大跳数</label><select class="text-input" id="path-max-hops"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option></select></div>
+        <button class="button button-quiet" type="submit">查询关系路径</button>
+      </form>
+      ${pathData ? `<div class="path-result ${pathData.found ? "is-found" : "is-empty"}">
+        <div class="path-result-head"><strong>${pathData.found ? "找到关系路径" : pathData.status === "max_hops_exceeded" ? "路径超过最大跳数" : "未找到连通路径"}</strong><span>${pathData.found ? pathData.shortest_hops + " 跳" : ""}</span></div>
+        <p>${pathData.found ? pathData.nodes.map(node => escapeHtml(node.name)).join(" <span>→</span> ") : escapeHtml(pathData.status === "max_hops_exceeded" ? "最短路径为 " + pathData.shortest_hops + " 跳，请调整最大跳数。" : "这两个节点在当前关系图谱中没有连通路径。")}</p>
+        <small>${escapeHtml(pathData.warning || "路径查询结果只反映关系图中的连通性。")}</small>
+        ${pathData.segments?.length ? pathData.segments.map((segment,index) => `<div class="path-segment"><b>第 ${index+1} 段：${escapeHtml(segment.traversal_from)} — ${escapeHtml(segment.traversal_to)}</b>${segment.edges.map(edge => `<span>${escapeHtml(edge.direction_label)}（${escapeHtml(edge.label)}，记录 #${escapeHtml(edge.id)}）</span>`).join("") || "<span>无直接有向关系记录</span>"}</div>`).join("") : ""}
+      </div>` : ""}
+      <section class="graph-evidence">
+        <h3>关系记录与来源 <span>${data?.edges?.length || 0}</span></h3>
+        <p class="graph-source-note">关系来源显示数据库表名和记录 ID。当前 Relation 模型不保存原始文献及页码，因此这些记录不能替代文献引用。</p>
+        ${graphEvidenceMarkup(data)}
+      </section>
+    </section>`;
+  bindLiveGraph();
+  if (data) {
+    const source = $("#path-source");
+    const target = $("#path-target");
+    if (source && !source.value) source.value = data.center;
+    if (target && !target.value && data.nodes.length > 1) target.value = data.nodes[1].name;
+  }
+  if (!data && graphConnected && !state._graphInitialLoaded) {
+    state._graphInitialLoaded = true;
+    void loadSubgraph(state.graphCenter, state.graphDepth, 60, state.graphRelation);
+  }
+}
 function renderReports(body) {
   body.innerHTML = `
     <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">EVIDENCE-BASED REPORT</span><h2>把研究问题整理成报告</h2><p>调用现有多步 Agent 进行检索与证据整合，再按指定结构生成报告草稿。当前版本通过问答接口执行，不会伪称存在独立的报告生成后端。</p></div></section>
