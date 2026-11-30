@@ -275,7 +275,7 @@ function renderAssistant(body) {
         <section class="graph-panel panel">
           <div class="panel-heading"><div><span class="panel-icon violet">${icon("network")}</span><div><h2>知识关系探索</h2><small>${citations.some(c => String(c.chunk_id).startsWith("graph:")) ? "当前回答包含图谱证据" : "人物 · 著作 · 数学概念"}</small></div></div><button class="text-link" id="open-graph">打开知识图谱 ${icon("arrow")}</button></div>
           <div class="graph-canvas">
-            <div class="graph-caption"><span class="live-dot"></span> ${state.connected ? "图谱查询由当前后端 Agent 触发" : "示意关系 · 非实时数据"}</div>
+            <div class="graph-caption"><span class="live-dot"></span> 关系示意图 · 非实时数据，真实证据请查看引用与工具轨迹</div>
             ${demoGraph()}
             <div class="graph-legend"><span><i class="legend-person"></i>人物</span><span><i class="legend-concept"></i>概念 / 著作</span><span>点击节点可发起追问</span></div>
           </div>
@@ -287,7 +287,7 @@ function renderAssistant(body) {
           <p class="side-subtitle">回答引用的检索结果，供回到原文核查。</p>
           ${citations.length ? `<div class="source-list">${citations.map(c => `
             <article class="source-card">
-              <div class="source-top"><span class="source-index">[${Number(c.index) || "·"}]</span><strong>${escapeHtml(c.person || "知识库资料")}</strong><span class="source-type">${String(c.chunk_id).startsWith("graph:") ? "图谱" : "原文"}</span></div>
+              <div class="source-top"><span class="source-index">[${Number(c.index) || "·"}]</span><strong>${escapeHtml(c.person || "知识库资料")}</strong><span class="source-type">${(String(c.chunk_id).startsWith("graph:") || String(c.chunk_id).startsWith("react-graph:")) ? "图谱" : "原文"}</span></div>
               <p>${escapeHtml(c.snippet || "")}</p>
               <div class="source-meta">${escapeHtml(c.section || "正文")}${c.page ? " · 第 " + escapeHtml(c.page) + " 页" : ""}</div>
               <small>${escapeHtml(c.source || "知识库来源")}</small>
@@ -468,12 +468,12 @@ function runResearch(question) {
 }
 
 function renderGraph(body) {
-  const graphCitations = currentMessage()?.meta?.citations?.filter(item => String(item.chunk_id).startsWith("graph:")) || [];
+  const graphCitations = currentMessage()?.meta?.citations?.filter(item => (String(item.chunk_id).startsWith("graph:") || String(item.chunk_id).startsWith("react-graph:"))) || [];
   body.innerHTML = `
     <section class="panel graph-explorer">
       <div class="panel-heading"><div><span class="panel-icon violet">${icon("network")}</span><div><h2>关系网络探索</h2><small>图谱工具证据来自现有 NetworkX + 关系表</small></div></div><span class="tag tag-violet">${state.connected ? "API 可用" : "预览模式"}</span></div>
       <form class="path-form" id="path-form"><div><label>研究对象 / 路径问题</label><input class="text-input" id="path-query" placeholder="例如：查询贾宪与秦九韶之间的图谱关系"/></div><button class="button button-primary" type="submit">查询路径 ${icon("arrow")}</button></form>
-      <div class="graph-canvas large-graph"><div class="graph-caption"><span class="live-dot"></span>${state.connected ? "点击查询后，查看真实工具返回证据" : "示意关系 · 非真实图谱数据"}</div>${demoGraph()}</div>
+      <div class="graph-canvas large-graph"><div class="graph-caption"><span class="live-dot"></span>关系示意图 · 非实时数据，真实结果显示在下方证据列表</div>${demoGraph()}</div>
       <div class="graph-evidence"><h3>当前会话中的图谱证据 <span>${graphCitations.length}</span></h3>${graphCitations.length ? graphCitations.map(item => `<article class="graph-evidence-row"><b>${escapeHtml(item.person || "关系数据")}</b><p>${escapeHtml(item.snippet || "")}</p><small>${escapeHtml(item.source || "图谱关系表")}</small></article>`).join("") : '<p class="muted">完成一次启用图谱增强的真实问答后，这里会展示后端返回的图谱证据。不会用演示边冒充数据库查询结果。</p>'}</div>
     </section>`;
   $("#path-form")?.addEventListener("submit", event => {
