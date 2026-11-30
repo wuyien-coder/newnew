@@ -53,7 +53,7 @@ def readonly_database_url(database_url: str):
         query = dict(url.query)
         query["mode"] = "ro"
         query["uri"] = "true"
-        return url.set(query=query)
+        return url.set(database="file:" + url.database, query=query)
     if backend == "postgresql":
         return url
     raise ValueError(f"只读图谱服务不支持数据库类型：{backend}")
