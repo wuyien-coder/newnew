@@ -92,3 +92,12 @@ python -m pytest apps/mathknow-agent-v2/backend/tests -q
 - Agent 历史：展示服务端持久化任务和工具调用记录。
 
 实体匹配是候选提示，需人工确认同名/别名；关系来源的文献页码缺失问题仍受原始数据模型限制。评估数据必须来自人工标注集。详细说明见 `docs/PHASE-2-4-IMPLEMENTATION.md` 第 9 节。
+
+
+## 交付与验收
+
+本分支候选交付、部署步骤、API 冒烟测试、端到端人工验收清单和已知限制统一见：
+
+- [MathKnow AI v2 交付说明与验收清单](docs/DELIVERY-ACCEPTANCE.md)
+
+注意：GitHub 代码检查通过不代表真实环境测试通过。正式验收前必须运行 v2 pytest、主项目测试，并完成主 API + v2 API + 浏览器的联调；关系图谱目前没有原始文献级出处字段，不能将数据库关系记录 ID 当作文献引用。
