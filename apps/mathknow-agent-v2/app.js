@@ -450,7 +450,7 @@ async function ask(question) {
     const decoder = new TextDecoder();
     let buffer = "";
     let doneReceived = false;
-    const handleFrame = frame => {
+    const handleFrame = async frame => {
       let eventName = "message";
       const lines = [];
       frame.split(/\r?\n/).forEach(line => {
@@ -490,7 +490,7 @@ async function ask(question) {
       const { done, value } = await reader.read();
       if (done) {
         buffer += decoder.decode();
-        if (buffer.trim()) handleFrame(buffer);
+        if (buffer.trim()) await handleFrame(buffer);
         break;
       }
       buffer += decoder.decode(value, { stream: true });
@@ -498,7 +498,7 @@ async function ask(question) {
       while ((match = /\r?\n\r?\n/.exec(buffer))) {
         const frame = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
-        handleFrame(frame);
+        await handleFrame(frame);
       }
     }
     if (!doneReceived) throw new Error("响应连接提前结束，回答可能不完整。");
