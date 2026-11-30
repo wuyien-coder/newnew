@@ -67,14 +67,24 @@ def test_subgraph_returns_real_nodes_directed_edges_and_record_provenance(graph_
     repo.close()
 
 
-def test_relation_filter_and_node_limit_are_applied(graph_database):
+def test_relation_filter_returns_only_selected_relationships(graph_database):
+    url, _ = graph_database
+    repo = ReadOnlyGraphRepository(url)
+    result = repo.subgraph(center="乙", depth=1, limit=10, relation="teacher")
+
+    assert {node["name"] for node in result["nodes"]} == {"甲", "乙"}
+    assert all(edge["relation"] == "teacher" for edge in result["edges"])
+    repo.close()
+
+
+def test_subgraph_node_limit_marks_truncated_results(graph_database):
     url, _ = graph_database
     repo = ReadOnlyGraphRepository(url)
     result = repo.subgraph(center="乙", depth=1, limit=2)
 
     assert len(result["nodes"]) == 2
-    assert all(edge["from_name"] in {"甲", "丙"} for edge in result["edges"])
     assert result["truncated"] is True
+    assert result["total_reachable_nodes"] == 3
     repo.close()
 
 
@@ -121,6 +131,12 @@ def test_api_is_read_only_and_can_require_bearer_token(graph_database):
     assert response.status_code == 200
     assert response.json()["read_only"] is True
     assert client.get("/health").status_code == 200
+    unknown = client.get(
+        "/api/v2/graph/subgraph",
+        params={"center": "不存在"},
+        headers={"Authorization": "Bearer v2-test-token"},
+    )
+    assert unknown.status_code == 404
 
     # SQLite URI mode=ro prevents writes even if a caller accidentally tries one.
     with pytest.raises(Exception):
