@@ -82,3 +82,13 @@ v2 服务会创建独立 SQLite 存储文件（默认 `apps/mathknow-agent-v2/ba
 ```bash
 python -m pytest apps/mathknow-agent-v2/backend/tests -q
 ```
+
+
+### 第五阶段前端工作台更新
+
+- 报告中心：查看已保存报告，刷新列表，导出 Markdown / PDF。
+- 评估中心：粘贴人工标注 JSON 样本，运行并保存 Recall@K、引用准确率、完成率和耗时指标。
+- 回答实体联动：回答完成后尝试匹配图谱人物，点击人物标签打开实时子图。
+- Agent 历史：展示服务端持久化任务和工具调用记录。
+
+实体匹配是候选提示，需人工确认同名/别名；关系来源的文献页码缺失问题仍受原始数据模型限制。评估数据必须来自人工标注集。详细说明见 `docs/PHASE-2-4-IMPLEMENTATION.md` 第 9 节。
