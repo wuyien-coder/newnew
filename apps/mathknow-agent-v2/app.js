@@ -418,6 +418,13 @@ async function ask(question) {
   }
   state.busy = true;
   state.error = "";
+  state.activeTaskId = null;
+  if (state.taskStoreConnected) {
+    try {
+      const task = await v2Request("/api/v2/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, metadata: { graph_enabled: state.graphEnabled, session_id: state.sessionId || null } }) });
+      state.activeTaskId = task.id;
+    } catch (error) { setNotice("任务记录暂不可用：" + error.message, true); }
+  }
   const assistantId = "m-" + Date.now();
   state.messages.push({ id: "u-" + Date.now(), role: "user", text: question });
   state.messages.push({ id: assistantId, role: "assistant", text: "", loading: true, meta: {} });
@@ -467,6 +474,15 @@ async function ask(question) {
           sessionStorage.setItem("mathknow.v2.session", data.session_id);
         }
         state.runs.unshift({ id: assistantId, question, meta: current.meta, createdAt: new Date().toLocaleString() });
+        if (state.activeTaskId) {
+          try {
+            const saved = await v2Request("/api/v2/tasks/" + state.activeTaskId + "/finish", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "completed", answer: current.text, metadata: current.meta, tool_calls: current.meta.agent_trace || [] })
+            });
+            state.persistedTasks = [saved, ...state.persistedTasks.filter(item => item.id !== saved.id)];
+          } catch (error) { setNotice("回答完成，但持久化保存失败：" + error.message, true); }
+        }
       }
       updateLivePanels();
     };
@@ -493,10 +509,14 @@ async function ask(question) {
   } catch (error) {
     const current = state.messages.find(item => item.id === assistantId);
     if (current) { current.loading = false; current.incomplete = controller.signal.aborted ? "已停止生成。" : error.message; }
+    if (state.activeTaskId) {
+      try { await v2Request("/api/v2/tasks/" + state.activeTaskId + "/finish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: controller.signal.aborted ? "cancelled" : "failed", answer: current?.text || "", error: error.message, metadata: current?.meta || {}, tool_calls: current?.meta?.agent_trace || [] }) }); } catch {}
+    }
     setNotice(controller.signal.aborted ? "生成已停止。" : error.message, !controller.signal.aborted);
   } finally {
     state.busy = false;
     state.controller = null;
+    state.activeTaskId = null;
     renderPage();
   }
 }
