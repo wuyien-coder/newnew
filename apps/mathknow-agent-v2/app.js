@@ -773,8 +773,10 @@ function renderGraph(body) {
         <h3>关系记录与来源 <span>${data?.edges?.length || 0}</span></h3>
         <p class="graph-source-note">关系来源显示数据库表名和记录 ID。当前 Relation 模型不保存原始文献及页码，因此这些记录不能替代文献引用。</p>
         ${graphEvidenceMarkup(data)}
+        ${state.selectedGraphEdgeId && data?.edges?.some(edge => String(edge.id) === String(state.selectedGraphEdgeId)) ? (() => { const edge=data.edges.find(item=>String(item.id)===String(state.selectedGraphEdgeId)); return `<article class="panel graph-selected-evidence"><div class="panel-heading"><h3>选中关系证据卡片</h3><button class="text-link" id="clear-selected-edge">关闭</button></div><b>${escapeHtml(edge.from_name)} → ${escapeHtml(edge.to_name)}</b><p>关系类型：${escapeHtml(edge.label)}（${escapeHtml(edge.relation)}）</p><p>${escapeHtml(edge.semantics)}</p><p>数据表：relations · 记录 ID：#${escapeHtml(edge.id)}</p><p class="graph-source-note">${edge.provenance?.citation_available ? "存在关联出处字段，请进一步核验。" : "原始文献出处、页码和 URL 未存储在当前数据模型中；本卡片不是文献引文。"}</p></article>`; })() : ""}
       </section>
     </section>`;
+  $("#clear-selected-edge")?.addEventListener("click",()=>{state.selectedGraphEdgeId=null;renderGraph($("#page-body"));});
   bindLiveGraph();
   if (data) {
     const source = $("#path-source");
