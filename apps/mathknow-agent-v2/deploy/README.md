@@ -15,11 +15,11 @@ The exact available package and renewal price must be confirmed in the Tencent C
 
 ## Prerequisites
 
-1. A Linux server with Docker Engine and Docker Compose plugin.
+1. A Linux server with Docker Engine, Docker Compose plugin, `curl`, and `sqlite3`.
 2. Repository checked out on `feature/mathknow-agent-v2`.
 3. The original project production environment file `.env.full` at repository root. Start from `.env.full.example`; set strong unique database and application tokens and a valid model API key.
-4. The source database must contain the MathKnow people/relations tables and the original API must be configured to use that same database.
-5. Ensure the root compose stack's existing data/index/model paths and PostgreSQL volume are backed up before first production startup.
+5. The source database must contain the MathKnow people/relations tables and the original API must be configured to use that same database.
+6. Ensure the root compose stack's existing data/index/model paths and PostgreSQL volume are backed up before first production startup.
 
 Do not commit `.env.full`, API keys, database files, or backups.
 
@@ -57,7 +57,7 @@ The v2 graph API uses the same configured source database URL but opens SQLite i
 View logs:
 
 ```bash
-docker compose --env-file .env.full -f docker-compose.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml logs -f api v2-api v2-web
+docker compose --env-file .env.full -f docker-compose.yml -f docker-compose.full.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml logs -f api v2-api v2-web
 ```
 
 Check health:
