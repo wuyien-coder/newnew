@@ -481,6 +481,13 @@ async function ask(question) {
               body: JSON.stringify({ status: "completed", answer: current.text, metadata: current.meta, tool_calls: current.meta.agent_trace || [] })
             });
             state.persistedTasks = [saved, ...state.persistedTasks.filter(item => item.id !== saved.id)];
+            if (question.startsWith("研究主题：")) {
+              const title = question.slice(5).split(/[\\n。！？]/)[0].slice(0, 100) || "MathKnow 研究报告";
+              const citationText = (current.meta.citations || []).map((item, index) => "- [" + (index + 1) + "] " + (item.person || "知识库资料") + "：" + (item.snippet || "") + (item.source ? "（" + item.source + "）" : "")).join("\\n");
+              const markdown = "# " + title + "\\n\\n" + current.text + "\\n\\n## 引用与来源\\n\\n" + (citationText || "本次回答未返回可列出的引用。") + "\\n\\n## 执行信息\\n\\n- 任务 ID：" + saved.id;
+              const report = await v2Request("/api/v2/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, markdown, task_id: saved.id, metadata: { citations: current.meta.citations || [] } }) });
+              state.savedReports = [report, ...state.savedReports.filter(item => item.id !== report.id)];
+            }
           } catch (error) { setNotice("回答完成，但持久化保存失败：" + error.message, true); }
         }
       }
