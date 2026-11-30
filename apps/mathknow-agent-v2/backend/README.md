@@ -43,3 +43,21 @@ python -m pytest apps/mathknow-agent-v2/backend/tests -q
 ```
 
 测试使用临时 SQLite 文件，验证节点/关系来源、方向、路径警告、hop 上限、Bearer 鉴权和 SQLite 只读约束；不连接真实用户数据库。
+
+
+## v2 任务、报告与评估 API
+
+除图谱查询外，服务还在独立 v2 SQLite 文件中保存任务、报告和评估记录。默认文件为 `backend/data/mathknow_v2.sqlite3`，可用 `MATHKNOW_V2_STORE` 更改位置；该文件与原 MathKnow 知识库数据库分离。
+
+- `POST /api/v2/tasks`：创建任务。
+- `POST /api/v2/tasks/{task_id}/finish`：保存完成/失败状态、回答、元数据和工具调用轨迹。
+- `GET /api/v2/tasks`、`GET /api/v2/tasks/{task_id}`：查询任务历史。
+- `POST /api/v2/reports`、`GET /api/v2/reports`：保存/列出 Markdown 报告。
+- `GET /api/v2/reports/{report_id}/export.md`：下载 Markdown。
+- `GET /api/v2/reports/{report_id}/export.pdf`：下载 PDF。需安装 `reportlab`；中文 PDF 需配置 `MATHKNOW_V2_PDF_FONT` 指向支持中文的 TTF 字体。
+- `POST /api/v2/evaluations`、`GET /api/v2/evaluations`、`GET /api/v2/evaluations/{evaluation_id}`：运行并查询评估。
+- `GET /api/v2/graph/entities?q=人物名`：根据人物名称片段返回真实人物节点候选。
+
+评估请求必须包含人工标注的 `relevant_ids`、`retrieved_ids`、`expected_citations`、`actual_citations`、`completed` 和 `latency_ms` 样本字段。指标定义与样例见 `docs/PHASE-2-4-IMPLEMENTATION.md`。本服务不会自动构造黄金标注。
+
+安全提示：上述 v2 写入仅写入专属任务存储，不写入原知识库；不要将该存储文件放在公开 Web 静态目录中。
