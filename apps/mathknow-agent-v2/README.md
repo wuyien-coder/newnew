@@ -28,6 +28,29 @@
 
 也可将静态文件部署到独立预览环境，但 API 必须可从该页面访问，并正确配置 CORS 与 HTTPS。
 
+## 独立只读图谱服务（v2 第二阶段）
+
+新版关系图不再使用静态示意图。启动独立 Graph API 后，页面会动态请求数据库中的人物节点与有向关系：
+
+```bash
+python -m uvicorn main:app --app-dir apps/mathknow-agent-v2/backend --host 127.0.0.1 --port 8011
+```
+
+或运行 `python apps/mathknow-agent-v2/backend/run.py`。服务读取原项目 `MATHKB_DATABASE_URL`，SQLite 以 `mode=ro` 打开，PostgreSQL 使用只读事务；不建表、不迁移、不写入、不重新 seed。接口为：
+
+- `GET /api/v2/graph/subgraph?center=苏步青&depth=1&limit=60`
+- `GET /api/v2/graph/path?source=华罗庚&target=万哲先&max_hops=4`
+
+前端「连接设置」现在分别配置主 API（默认 8010）和图谱 API（默认 8011）。图谱使用真实 SVG 节点、箭头、关系筛选和路径结果。点击节点会以该人物为中心重新加载子图。
+
+关系边的箭头严格展示数据库 `from_name → to_name`。路径查询是无向连通性，不等于有向师承结论。现有 `Relation` 表未保存古籍/论文出处，因此面板只显示 relations 表记录 ID，并明确标注没有原始文献引用；不会伪造页码或来源文献。
+
+API 详情、只读约束与测试见 `backend/README.md`。临时数据库测试命令：
+
+```bash
+python -m pytest apps/mathknow-agent-v2/backend/tests -q
+```
+
 ## 兼容性说明
 
 - 该界面使用现有仓库的 API 契约，不新增后端路由。
