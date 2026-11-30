@@ -324,6 +324,7 @@ function renderAssistant(body) {
                 <div class="message-body">
                   <div class="message-meta"><strong>${item.role === "user" ? "你" : "MathKnow Agent"}</strong><span>${item.role === "user" ? "研究问题" : item.meta?.engine ? escapeHtml(item.meta.engine) : (item.loading ? "正在执行" : "研究回答")}</span></div>
                   <div class="message-text">${item.loading && !item.text ? '<span class="typing"><i></i><i></i><i></i> 正在规划并检索证据…</span>' : escapeHtml(item.text || "")}</div>
+                  ${item.role === "assistant" && item.id === state.activeMessageId && state.answerEntities.length ? '<div class="answer-entity-links"><span>识别到的图谱人物：</span>' + state.answerEntities.map(entity => '<button type="button" class="entity-chip" data-entity-name="' + escapeHtml(entity.name) + '">' + escapeHtml(entity.name) + '</button>').join("") + '</div>' : ""}
                   ${item.incomplete ? `<div class="inline-error">${escapeHtml(item.incomplete)}</div>` : ""}
                 </div>
               </article>`).join("") : `
@@ -408,6 +409,10 @@ function bindAssistant() {
   });
   $("#stop-generation")?.addEventListener("click", () => state.controller?.abort());
   $("#open-graph")?.addEventListener("click", () => { state.view = "graph"; shell(); });
+  document.querySelectorAll("[data-entity-name]").forEach(button => button.addEventListener("click", () => {
+    state.graphCenter = button.dataset.entityName; state.view = "graph"; shell();
+    void loadSubgraph(state.graphCenter, 2, 60, "");
+  }));
   document.querySelectorAll(".graph-node").forEach(node => node.addEventListener("click", () => {
     const entity = node.dataset.entity;
     void ask("请基于知识库资料介绍“" + entity + "”，并列出与其直接相关的人物、著作或数学概念及证据。");
@@ -478,6 +483,8 @@ async function ask(question) {
           sessionStorage.setItem("mathknow.v2.session", data.session_id);
         }
         state.runs.unshift({ id: assistantId, question, meta: current.meta, createdAt: new Date().toLocaleString() });
+        state.activeMessageId = assistantId;
+        void resolveAnswerEntities(current.text);
         if (state.activeTaskId) {
           try {
             const saved = await v2Request("/api/v2/tasks/" + state.activeTaskId + "/finish", {
@@ -807,6 +814,17 @@ function renderEvaluations(body) {
     try { const result = await v2Request("/api/v2/evaluations?limit=100"); state.evaluations = result.items || []; renderEvaluations($("#page-body")); }
     catch (error) { setNotice(error.message, true); }
   });
+}
+
+async function resolveAnswerEntities(answer) {
+  state.answerEntities = [];
+  if (!state.graphApiConnected || !answer) return;
+  try {
+    const query = new URLSearchParams({ q: answer.slice(0, 500), limit: "12" });
+    const result = await v2Request("/api/v2/graph/entities?" + query.toString());
+    state.answerEntities = (result.items || []).slice(0, 12);
+    if (state.view === "assistant") renderAssistant($("#page-body"));
+  } catch { state.answerEntities = []; }
 }
 
 async function exportSavedReport(reportId, format) {
