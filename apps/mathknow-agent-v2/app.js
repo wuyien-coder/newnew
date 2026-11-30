@@ -1,4 +1,15 @@
-const API_DEFAULT = "http://127.0.0.1:8010";
+function renderRuns(body) {
+  const runs=state.persistedTasks.length?state.persistedTasks:state.runs, selected=state.taskDetail;
+  body.innerHTML=`
+    <section class="panel runs-overview"><div><span class="eyebrow">AGENT OBSERVABILITY</span><h2>任务执行可观察性</h2><p>${state.taskStoreConnected?'任务与工具调用已持久化到 v2 独立 SQLite 存储。':'当前显示会话记录；连接 v2 API 后启用跨会话持久化。'}</p></div><div class="run-metric"><strong>${runs.length}</strong><span>任务记录</span></div></section>
+    ${selected?`<section class="panel run-card"><div class="panel-heading"><h3>任务详情</h3><button class="text-link" id="close-task-detail">关闭</button></div><p><b>${escapeHtml(selected.question)}</b></p><p>状态：${escapeHtml(selected.status)} · 耗时：${Math.round(selected.latency_ms||0)} ms</p>${selected.error?`<p class="inline-error">${escapeHtml(selected.error)}</p>`:""}<pre class="task-answer">${escapeHtml(selected.answer||"暂无最终回答")}</pre><button class="button button-primary" id="retry-task">重新执行此任务</button></section>`:""}
+    ${runs.length?runs.map(run=>`<section class="panel run-card"><div class="run-card-head"><div><span class="run-status"></span><strong>${escapeHtml(run.question)}</strong></div><time>${escapeHtml(run.createdAt||new Date((run.created_at||0)*1000).toLocaleString())}</time></div><div class="run-summary"><span>${run.tool_calls?.length||run.meta?.agent_trace?.length||0} 次工具调用</span><span>${run.metadata?.citations?.length||run.meta?.citations?.length||0} 条引用</span><span>${escapeHtml(run.metadata?.engine||run.meta?.engine||"Agent")}</span><span>状态：${escapeHtml(run.status||"完成")}</span></div><div class="report-actions"><button class="text-link" data-task-detail="${escapeHtml(run.id||"")}">查看详情</button>${run.status==="failed"?`<button class="text-link" data-task-retry="${escapeHtml(run.id||"")}">重试任务</button>`:""}</div><ol class="run-steps">${(run.tool_calls||run.meta?.agent_trace||[]).map(step=>`<li><span class="step-check">${step.status==="ok"?"✓":"!"}</span><div><strong>${escapeHtml(toolName(step.tool))}</strong><p>${escapeHtml(step.result_summary||"")}</p></div><time>${Math.round(step.duration_ms||0)} ms</time></li>`).join("")||'<li class="muted">服务未返回工具轨迹。</li>'}</ol></section>`).join(""):'<section class="panel empty-runs"><div class="empty-book">'+icon("runs")+'</div><h3>还没有 Agent 执行记录</h3><p>连接 API 并完成一次研究任务后，这里会展示真实的工具调用轨迹。</p><button class="button button-primary" id="go-assistant">开始一次研究</button></section>'}`;
+  $("#go-assistant")?.addEventListener("click",()=>{state.view="assistant";shell();});
+  $("#close-task-detail")?.addEventListener("click",()=>{state.taskDetail=null;renderRuns($("#page-body"));});
+  $("#retry-task")?.addEventListener("click",()=>{const q=state.taskDetail?.question;if(q)runResearch(q);});
+  document.querySelectorAll("[data-task-detail]").forEach(button=>button.addEventListener("click",async()=>{if(!button.dataset.taskDetail)return;try{state.taskDetail=await v2Request("/api/v2/tasks/"+button.dataset.taskDetail);renderRuns($("#page-body"));}catch(error){setNotice(error.message,true);}}));
+  document.querySelectorAll("[data-task-retry]").forEach(button=>button.addEventListener("click",async()=>{try{const task=await v2Request("/api/v2/tasks/"+button.dataset.taskRetry);runResearch(task.question);}catch(error){setNotice(error.message,true);}}));
+}const API_DEFAULT = "http://127.0.0.1:8010";
 const state = {
   view: "assistant",
   apiBase: sessionStorage.getItem("mathknow.v2.apiBase") || API_DEFAULT,
@@ -12,6 +23,10 @@ const state = {
   answerEntities: [],
   graphData: null,
   graphPath: null,
+  selectedGraphEdgeId: null,
+  reportDetail: null,
+  evaluationDetail: null,
+  taskDetail: null,
   graphCenter: "苏步青",
   graphDepth: 1,
   graphRelation: "",
@@ -706,7 +721,7 @@ function bindLiveGraph() {
     const target = $("#path-target").value.trim();
     if (source && target) void loadGraphPath(source, target, $("#path-max-hops").value);
   });
-  document.querySelectorAll(".kg-node").forEach(node => {
+  document.querySelectorAll(".graph-evidence-row").forEach(row => {\n    const select = () => { state.selectedGraphEdgeId = row.dataset.edgeId; renderGraph($("#page-body")); };\n    row.addEventListener("click", select);\n    row.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } });\n  });\n  document.querySelectorAll(".kg-node").forEach(node => {
     const activate = () => void loadSubgraph(node.dataset.nodeName, state.graphDepth, 60, state.graphRelation);
     node.addEventListener("click", activate);
     node.addEventListener("keydown", event => {
@@ -773,79 +788,20 @@ function renderGraph(body) {
   }
 }
 function renderReports(body) {
+  const selected = state.reportDetail;
   body.innerHTML = `
     <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">EVIDENCE-BASED REPORT</span><h2>研究报告中心</h2><p>从 Agent 研究任务整理报告，并保存到独立 v2 存储。报告正文应由真实回答与引用构成，生成后请核查来源。</p></div></section>
     <section class="panel report-form-panel"><form id="report-form"><label>研究主题</label><input class="text-input" id="report-topic" placeholder="例如：中国古代开方术的发展脉络" maxlength="180"/><label>报告要求</label><textarea class="text-input report-instructions" id="report-instructions" rows="4">请围绕研究主题，检索人物传记、相关著作、数学概念与图谱关系，生成结构化研究报告。结构包括：研究范围、关键人物、代表著作与概念、发展脉络、证据与局限、参考来源。严格区分原文事实与关系推断。</textarea><div class="report-actions"><span>完成后自动保存至 v2 报告中心。</span><button class="button button-primary" type="submit">开始研究并生成报告 ${icon("arrow")}</button></div></form></section>
+    ${selected ? `<section class="panel saved-report-list"><div class="panel-heading"><h3>报告详情 · 在线预览与编辑</h3><button class="text-link" id="close-report-detail">关闭</button></div><label>标题</label><input class="text-input" id="edit-report-title" maxlength="180" value="${escapeHtml(selected.title)}"/><label>Markdown 正文</label><textarea class="text-input eval-json" id="edit-report-markdown" rows="16">${escapeHtml(selected.markdown)}</textarea><div class="report-actions"><span>修改仅保存到 v2 报告库。</span><button class="button button-primary" id="save-report-edit">保存修改</button></div></section>` : ""}
     <section class="panel saved-report-list"><div class="panel-heading"><h3>已保存报告</h3><button class="text-link" id="refresh-reports">刷新</button></div>
-      ${state.savedReports.length ? state.savedReports.map(report => `<article class="saved-report-row"><div><b>${escapeHtml(report.title)}</b><small>${new Date(report.created_at * 1000).toLocaleString()}</small></div><button class="text-link" data-report-md="${report.id}">Markdown</button><button class="text-link" data-report-pdf="${report.id}">PDF</button></article>`).join("") : '<p class="muted">暂无报告。连接 v2 API 后，可从上方发起研究并自动保存。</p>'}
+      ${state.savedReports.length ? state.savedReports.map(report => `<article class="saved-report-row"><div><b>${escapeHtml(report.title)}</b><small>${new Date(report.created_at * 1000).toLocaleString()}</small></div><button class="text-link" data-report-open="${report.id}">预览 / 编辑</button><button class="text-link" data-report-md="${report.id}">Markdown</button><button class="text-link" data-report-pdf="${report.id}">PDF</button><button class="text-link" data-report-delete="${report.id}">删除</button></article>`).join("") : '<p class="muted">暂无报告。连接 v2 API 后，可从上方发起研究并自动保存。</p>'}
     </section>`;
-  $("#report-form")?.addEventListener("submit", event => {
-    event.preventDefault();
-    const topic = $("#report-topic").value.trim(), instructions = $("#report-instructions").value.trim();
-    if (topic) { state.view = "assistant"; shell(); runResearch("研究主题：" + topic + "\\n\\n" + instructions); }
-  });
-  $("#refresh-reports")?.addEventListener("click", async () => {
-    try { const result = await v2Request("/api/v2/reports?limit=100"); state.savedReports = result.items || []; renderReports($("#page-body")); }
-    catch (error) { setNotice(error.message, true); }
-  });
-  document.querySelectorAll("[data-report-md]").forEach(button => button.addEventListener("click", () => exportSavedReport(button.dataset.reportMd, "md")));
-  document.querySelectorAll("[data-report-pdf]").forEach(button => button.addEventListener("click", () => exportSavedReport(button.dataset.reportPdf, "pdf")));
+  $("#report-form")?.addEventListener("submit", event => { event.preventDefault(); const topic=$("#report-topic").value.trim(), instructions=$("#report-instructions").value.trim(); if(topic){state.view="assistant";shell();runResearch("研究主题："+topic+"\\n\\n"+instructions);} });
+  $("#refresh-reports")?.addEventListener("click", async () => { try { const result=await v2Request("/api/v2/reports?limit=100"); state.savedReports=result.items||[]; renderReports($("#page-body")); } catch(error){setNotice(error.message,true);} });
+  document.querySelectorAll("[data-report-open]").forEach(button=>button.addEventListener("click",async()=>{try{state.reportDetail=await v2Request("/api/v2/reports/"+button.dataset.reportOpen);renderReports($("#page-body"));}catch(error){setNotice(error.message,true);}}));
+  $("#close-report-detail")?.addEventListener("click",()=>{state.reportDetail=null;renderReports($("#page-body"));});
+  $("#save-report-edit")?.addEventListener("click",async()=>{try{const id=state.reportDetail.id;state.reportDetail=await v2Request("/api/v2/reports/"+id,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("#edit-report-title").value.trim(),markdown:$("#edit-report-markdown").value})});const result=await v2Request("/api/v2/reports?limit=100");state.savedReports=result.items||[];renderReports($("#page-body"));setNotice("报告修改已保存。");}catch(error){setNotice(error.message,true);}});
+  document.querySelectorAll("[data-report-delete]").forEach(button=>button.addEventListener("click",async()=>{if(!confirm("确定删除这份 v2 报告？此操作不可撤销。"))return;try{await v2Request("/api/v2/reports/"+button.dataset.reportDelete,{method:"DELETE"});state.savedReports=state.savedReports.filter(x=>String(x.id)!==button.dataset.reportDelete);if(state.reportDetail?.id===button.dataset.reportDelete)state.reportDetail=null;renderReports($("#page-body"));setNotice("报告已删除。");}catch(error){setNotice(error.message,true);}}));
+  document.querySelectorAll("[data-report-md]").forEach(button=>button.addEventListener("click",()=>exportSavedReport(button.dataset.reportMd,"md")));
+  document.querySelectorAll("[data-report-pdf]").forEach(button=>button.addEventListener("click",()=>exportSavedReport(button.dataset.reportPdf,"pdf")));
 }
-
-function renderEvaluations(body) {
-  const latest = state.evaluations[0];
-  body.innerHTML = `
-    <section class="feature-intro panel"><div class="feature-icon violet">${icon("report")}</div><div><span class="eyebrow">RETRIEVAL & QUALITY EVALUATION</span><h2>评估中心</h2><p>使用人工标注的相关文档、期望引用和任务结果，计算 Recall@K、引用准确率、任务完成率及响应耗时。不会自动伪造黄金标准。</p></div></section>
-    <section class="panel eval-form-panel"><form id="evaluation-form"><label>数据集名称</label><input class="text-input" id="eval-name" value="mathknow-manual-v1" maxlength="100"/><label>Recall@K 的 K</label><input class="text-input" id="eval-k" type="number" min="1" max="100" value="5"/><label>测试样本 JSON 数组</label><textarea class="text-input eval-json" id="eval-cases" rows="13" spellcheck="false" placeholder='[{"id":"case-001","relevant_ids":["chunk-a"],"retrieved_ids":["chunk-a","chunk-b"],"expected_citations":["source-a"],"actual_citations":["source-a"],"completed":true,"latency_ms":1200}]'></textarea><p class="muted">每个样本需包含 relevant_ids、retrieved_ids、expected_citations、actual_citations、completed、latency_ms。</p><button class="button button-primary" type="submit">运行并保存评估</button></form></section>
-    <section class="panel saved-report-list"><div class="panel-heading"><h3>历史评估</h3><button class="text-link" id="refresh-evaluations">刷新</button></div>
-      ${state.evaluations.length ? state.evaluations.map(item => `<article class="saved-report-row eval-row"><div><b>${escapeHtml(item.name)}</b><small>${new Date(item.created_at * 1000).toLocaleString()}</small></div><span>Recall@K ${item.metrics?.recall_at_k == null ? "—" : (item.metrics.recall_at_k*100).toFixed(1)+"%"}</span><span>引用 ${item.metrics?.citation_accuracy == null ? "—" : (item.metrics.citation_accuracy*100).toFixed(1)+"%"}</span><span>完成 ${(item.metrics?.task_completion_rate*100 || 0).toFixed(1)}%</span></article>`).join("") : '<p class="muted">暂无评估记录。</p>'}
-    </section>
-    ${latest ? '<p class="muted">最新评估结果已保存。刷新页面或重新连接后仍可从历史列表查看。</p>' : ""}`;
-  $("#evaluation-form")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    try {
-      const cases = JSON.parse($("#eval-cases").value);
-      if (!Array.isArray(cases)) throw new Error("测试样本必须是 JSON 数组");
-      const result = await v2Request("/api/v2/evaluations", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:$("#eval-name").value.trim(), k:Number($("#eval-k").value), cases}) });
-      state.evaluations.unshift(result); renderEvaluations($("#page-body")); setNotice("评估完成并已保存。");
-    } catch (error) { setNotice("评估失败：" + error.message, true); }
-  });
-  $("#refresh-evaluations")?.addEventListener("click", async () => {
-    try { const result = await v2Request("/api/v2/evaluations?limit=100"); state.evaluations = result.items || []; renderEvaluations($("#page-body")); }
-    catch (error) { setNotice(error.message, true); }
-  });
-}
-
-async function resolveAnswerEntities(answer) {
-  state.answerEntities = [];
-  if (!state.graphApiConnected || !answer) return;
-  try {
-    const query = new URLSearchParams({ q: answer.slice(0, 500), limit: "12" });
-    const result = await v2Request("/api/v2/graph/entities?" + query.toString());
-    state.answerEntities = (result.items || []).slice(0, 12);
-    if (state.view === "assistant") renderAssistant($("#page-body"));
-  } catch { state.answerEntities = []; }
-}
-
-async function exportSavedReport(reportId, format) {
-  try {
-    const response = await v2Request("/api/v2/reports/" + reportId + "/export." + format);
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a"); link.href = url; link.download = "mathknow-report." + format; link.click();
-    URL.revokeObjectURL(url);
-  } catch (error) { setNotice(error.message, true); }
-}
-
-function renderRuns(body) {
-  const runs = state.persistedTasks.length ? state.persistedTasks : state.runs;
-  body.innerHTML = `
-    <section class="panel runs-overview"><div><span class="eyebrow">AGENT OBSERVABILITY</span><h2>任务执行可观察性</h2><p>${state.taskStoreConnected ? '任务与工具调用已持久化到 v2 独立 SQLite 存储。' : '当前显示会话记录；连接 v2 API 后启用跨会话持久化。'}</p></div><div class="run-metric"><strong>${runs.length}</strong><span>本次会话任务</span></div></section>
-    ${runs.length ? runs.map(run => `
-      <section class="panel run-card"><div class="run-card-head"><div><span class="run-status"></span><strong>${escapeHtml(run.question)}</strong></div><time>${escapeHtml(run.createdAt || new Date((run.created_at || 0) * 1000).toLocaleString())}</time></div><div class="run-summary"><span>${run.tool_calls?.length || run.meta?.agent_trace?.length || 0} 次工具调用</span><span>${run.metadata?.citations?.length || run.meta?.citations?.length || 0} 条引用</span><span>${escapeHtml(run.metadata?.engine || run.meta?.engine || "Agent")}</span><span>状态：${escapeHtml(run.status || "完成")}</span></div><ol class="run-steps">${(run.tool_calls || run.meta?.agent_trace || []).map(step => `<li><span class="step-check">${step.status === "ok" ? "✓" : "!"}</span><div><strong>${escapeHtml(toolName(step.tool))}</strong><p>${escapeHtml(step.result_summary || "")}</p></div><time>${Math.round(step.duration_ms || 0)} ms</time></li>`).join("") || '<li class="muted">服务未返回工具轨迹。</li>'}</ol></section>`).join("") : '<section class="panel empty-runs"><div class="empty-book">' + icon("runs") + '</div><h3>还没有 Agent 执行记录</h3><p>连接 API 并完成一次研究任务后，这里会展示真实的工具调用轨迹。</p><button class="button button-primary" id="go-assistant">开始一次研究</button></section>'}`;
-  $("#go-assistant")?.addEventListener("click", () => { state.view = "assistant"; shell(); });
-}
-
-function render() { shell(); }
-render();
-connect(true);
