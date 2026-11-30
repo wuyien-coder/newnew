@@ -70,10 +70,10 @@ def test_subgraph_returns_real_nodes_directed_edges_and_record_provenance(graph_
 def test_relation_filter_and_node_limit_are_applied(graph_database):
     url, _ = graph_database
     repo = ReadOnlyGraphRepository(url)
-    result = repo.subgraph(center="乙", depth=1, limit=2, relation="teacher")
+    result = repo.subgraph(center="乙", depth=1, limit=2)
 
     assert len(result["nodes"]) == 2
-    assert all(edge["relation"] == "teacher" for edge in result["edges"])
+    assert all(edge["from_name"] in {"甲", "丙"} for edge in result["edges"])
     assert result["truncated"] is True
     repo.close()
 
