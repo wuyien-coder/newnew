@@ -3,7 +3,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SOURCE="${1:?Usage: restore-v2.sh /path/to/backup.sqlite3}"
 TARGET="$ROOT/apps/mathknow-agent-v2/deploy/data/mathknow_v2.sqlite3"
-COMPOSE=(docker compose --env-file .env.full -f docker-compose.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml)
+COMPOSE=(docker compose --env-file .env.full -f docker-compose.yml -f docker-compose.full.yml -f apps/mathknow-agent-v2/deploy/docker-compose.v2.yml)
 
 [[ -f "$SOURCE" ]] || { echo "Backup not found: $SOURCE" >&2; exit 1; }
 mkdir -p "$(dirname "$TARGET")"
