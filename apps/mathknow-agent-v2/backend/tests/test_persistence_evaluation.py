@@ -58,12 +58,20 @@ def test_report_api_crud_and_cors_preflight(tmp_path):
     from fastapi.testclient import TestClient
     from main import create_app
     from mathkb.core.config import Settings
+    from sqlalchemy import create_engine
+    from mathkb.db.base import Base
+    from graph_repository import ReadOnlyGraphRepository
 
+    graph_path=tmp_path/"graph-api.sqlite3"
+    writer=create_engine(f"sqlite:///{graph_path}")
+    Base.metadata.create_all(writer)
+    writer.dispose()
+    repository=ReadOnlyGraphRepository(f"sqlite:///{graph_path}")
     settings=Settings(_env_file=None)
     settings.server.api_token="test-token"
     settings.server.cors_origins=["http://127.0.0.1:4173"]
     store=TaskStore(tmp_path/"api-v2.sqlite3")
-    client=TestClient(create_app(settings=settings,task_store=store))
+    client=TestClient(create_app(repository,settings=settings,task_store=store))
     headers={"Authorization":"Bearer test-token"}
 
     preflight=client.options("/api/v2/reports",headers={
