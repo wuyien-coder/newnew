@@ -41,3 +41,14 @@ def test_evaluation_rejects_invalid_sample_shape():
         evaluate_dataset("invalid",[None])
     with pytest.raises(ValueError,match="必须为 1–100"):
         evaluate_dataset("invalid",[{}],k=0)
+
+def test_report_update_and_delete_are_scoped_to_v2_store(tmp_path):
+    store=TaskStore(tmp_path/"v2.sqlite3")
+    report=store.create_report("旧标题","# 原文")
+    updated=store.update_report(report["id"],title="新标题",markdown="# 修订正文",metadata={"reviewed":True})
+    assert updated["title"]=="新标题"
+    assert updated["markdown"]=="# 修订正文"
+    assert updated["metadata"]["reviewed"] is True
+    assert store.delete_report(report["id"]) is True
+    assert store.get_report(report["id"]) is None
+    assert store.delete_report(report["id"]) is False
