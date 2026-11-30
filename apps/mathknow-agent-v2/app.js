@@ -4,6 +4,11 @@ const state = {
   apiBase: sessionStorage.getItem("mathknow.v2.apiBase") || API_DEFAULT,
   graphApiBase: sessionStorage.getItem("mathknow.v2.graphApiBase") || "http://127.0.0.1:8011",
   graphApiConnected: false,
+  taskStoreConnected: false,
+  activeTaskId: null,
+  persistedTasks: [],
+  savedReports: [],
+  evaluations: [],
   graphData: null,
   graphPath: null,
   graphCenter: "苏步青",
@@ -87,6 +92,19 @@ async function request(path, options = {}) {
   return response;
 }
  
+async function v2Request(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.token.trim()) headers.Authorization = "Bearer " + state.token.trim();
+  const response = await fetch(state.graphApiBase.replace(/\/$/, "") + path, { ...options, headers });
+  if (!response.ok) {
+    let message = "v2 API 请求失败（" + response.status + "）";
+    try { const data = await response.json(); message = data.detail || message; } catch {}
+    throw new Error(message);
+  }
+  const type = response.headers.get("content-type") || "";
+  return type.includes("application/json") ? response.json() : response;
+}
+
 async function graphRequest(path) {
   const headers = {};
   if (state.token.trim()) headers.Authorization = "Bearer " + state.token.trim();
@@ -122,6 +140,17 @@ async function connect(silent = false) {
       if (!graphHealth.ok) throw new Error("Graph API 不可用");
       state.graphHealth = await graphHealth.json();
       state.graphApiConnected = state.graphHealth.read_only === true;
+      if (state.graphApiConnected) {
+        try {
+          const tasks = await v2Request("/api/v2/tasks?limit=50");
+          state.persistedTasks = tasks.items || [];
+          const reports = await v2Request("/api/v2/reports?limit=50");
+          state.savedReports = reports.items || [];
+          const evaluations = await v2Request("/api/v2/evaluations?limit=50");
+          state.evaluations = evaluations.items || [];
+          state.taskStoreConnected = true;
+        } catch { state.taskStoreConnected = false; }
+      }
     } catch {
       state.graphApiConnected = false;
       state.graphHealth = null;
