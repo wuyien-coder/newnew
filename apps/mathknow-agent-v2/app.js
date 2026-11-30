@@ -664,7 +664,7 @@ function graphEvidenceMarkup(data) {
   const edges = data?.edges || [];
   if (!edges.length) return '<p class="muted">该人物在所选层级内没有匹配关系记录。可尝试增加层级或切换关系类型。</p>';
   return edges.slice(0, 80).map(edge => `
-    <article class="graph-evidence-row">
+    <article class="graph-evidence-row ${String(state.selectedGraphEdgeId) === String(edge.id) ? "is-selected" : ""}" data-edge-id="${escapeHtml(edge.id)}" tabindex="0" role="button" aria-label="查看关系证据">
       <div class="graph-evidence-head"><b>${escapeHtml(edge.from_name)} → ${escapeHtml(edge.to_name)}</b><span class="tag tag-blue">${escapeHtml(edge.label)}</span></div>
       <p>${escapeHtml(edge.semantics)}</p>
       <small>relations 表记录 #${escapeHtml(edge.id)} · ${edge.provenance?.citation_available ? "文献来源已关联" : "未保存原始文献出处"}</small>
@@ -721,7 +721,12 @@ function bindLiveGraph() {
     const target = $("#path-target").value.trim();
     if (source && target) void loadGraphPath(source, target, $("#path-max-hops").value);
   });
-  document.querySelectorAll(".graph-evidence-row").forEach(row => {\n    const select = () => { state.selectedGraphEdgeId = row.dataset.edgeId; renderGraph($("#page-body")); };\n    row.addEventListener("click", select);\n    row.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } });\n  });\n  document.querySelectorAll(".kg-node").forEach(node => {
+  document.querySelectorAll(".graph-evidence-row").forEach(row => {
+    const select = () => { state.selectedGraphEdgeId = row.dataset.edgeId; renderGraph($("#page-body")); };
+    row.addEventListener("click", select);
+    row.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } });
+  });
+  document.querySelectorAll(".kg-node").forEach(node => {
     const activate = () => void loadSubgraph(node.dataset.nodeName, state.graphDepth, 60, state.graphRelation);
     node.addEventListener("click", activate);
     node.addEventListener("keydown", event => {
