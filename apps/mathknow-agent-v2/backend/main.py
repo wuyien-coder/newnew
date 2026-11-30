@@ -190,7 +190,7 @@ def create_app(repository: ReadOnlyGraphRepository | None = None, *, settings: S
         buffer = BytesIO(); doc = SimpleDocTemplate(buffer, pagesize=A4); styles = getSampleStyleSheet()
         font_path = os.getenv("MATHKNOW_V2_PDF_FONT")
         if font_path:
-            pdfmetrics.registerFont(TTFont("MathKnowCJK", font_path)); styles["Normal"].fontName = "MathKnowCJK"
+            pdfmetrics.registerFont(TTFont("MathKnowCJK", font_path)); styles["Normal"].fontName = "MathKnowCJK"; styles["Title"].fontName = "MathKnowCJK"
         elif any(ord(ch) > 127 for ch in report["markdown"]):
             raise HTTPException(status_code=503, detail="中文 PDF 需要配置 MATHKNOW_V2_PDF_FONT 指向支持中文的 TTF 字体")
         import re
