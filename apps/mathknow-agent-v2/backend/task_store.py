@@ -112,6 +112,18 @@ class TaskStore:
             if not row: return None
             item=dict(row); item["metadata"]=json.loads(item.pop("metadata_json")); return item
 
+    def update_report(self, report_id, *, title, markdown, metadata=None):
+        with self._db() as db:
+            cur=db.execute("UPDATE reports SET title=?, markdown=?, metadata_json=? WHERE id=?",
+                           (title, markdown, self._json(metadata), report_id))
+            if cur.rowcount == 0: return None
+        return self.get_report(report_id)
+
+    def delete_report(self, report_id):
+        with self._db() as db:
+            cur=db.execute("DELETE FROM reports WHERE id=?", (report_id,))
+            return cur.rowcount > 0
+
     def list_reports(self, limit=50):
         with self._db() as db: ids=[r["id"] for r in db.execute("SELECT id FROM reports ORDER BY created_at DESC LIMIT ?",(limit,))]
         return [self.get_report(i) for i in ids]
